@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document questions · Aiayn</title><style>body{background:#fbfaf7;color:#243c30;max-width:680px;margin:6vh auto;padding:20px;font:17px/1.6 system-ui}h1{font:42px Georgia}label,input,button{display:block;margin:12px 0}input,button{padding:10px;font:inherit}input[type=text]{width:90%}button{background:#234b39;color:white;border:0;border-radius:8px}pre{white-space:pre-wrap;font:inherit}a{color:inherit}</style>
+<a href="/">← Conversations</a><h1>Ask a document</h1><form><label>Text or Markdown file <input id="file" type="file" accept=".txt,.md" required></label><label>Question <input id="q" type="text" maxlength="1000" required></label><button>Find answer</button></form><pre aria-live="polite" id="result"></pre>
+<script>
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
+ const result=document.querySelector('#result'),file=document.querySelector('#file').files[0];
+ try{if(file.size>120000)throw Error('Choose a file under 120 KB.');
+ result.textContent='Searching…';const r=await fetch('/api/documents/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document:await file.text(),question:document.querySelector('#q').value})});
+ if(!r.ok)throw Error('Document request failed ('+r.status+').');
+ const d=await r.json();result.textContent=d.mode==='no_match'?d.answer:
+ (d.mode==='excerpt'?'Retrieved excerpt':'Model-selected quote')+' · '+file.name+' ['+d.citation+']\n\n'+d.answer+
+ d.sources.slice(1).map(s=>'\n\nRelated passage ['+s.chunk+']\n'+s.text).join('');
+ }catch(err){result.textContent=err.message}finally{button.disabled=false}
+};
+</script></html>

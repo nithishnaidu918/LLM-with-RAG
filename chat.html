@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aiayn · Chat</title><style>
+*{box-sizing:border-box}body{margin:0;background:#fbfaf7;color:#222d28;font:16px/1.55 "DM Sans",system-ui,sans-serif}main{display:grid;grid-template-columns:240px 1fr;height:100dvh}aside{background:#edeee8;padding:24px 16px;overflow:auto}aside strong{display:block;font:32px Georgia;margin:0 8px 24px}button,textarea{font:inherit}button{cursor:pointer;color:inherit}aside button{display:block;width:100%;text-align:left;border:0;border-radius:8px;padding:10px;background:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}aside button[aria-current=true]{background:#dce2d8}#new{border:1px solid #a8b4a7;margin-bottom:22px}section{display:flex;flex-direction:column;min-height:0;min-width:0}header{border-bottom:1px solid #dedfd8;padding:15px 6%;font-weight:600}header small{font-weight:400;color:#56695d;margin-left:12px}article,footer{width:min(720px,92%);margin:auto}article{flex:1;overflow:auto;padding:30px 4px}h1{font:clamp(28px,5vw,48px) Georgia;margin:14vh 0 8px}p{white-space:pre-wrap;overflow-wrap:anywhere}.user{background:#e7ece3;border-radius:16px;padding:12px 16px;margin-left:auto;width:fit-content;max-width:86%}.assistant{margin:24px 0}form{display:flex;border:1px solid #a6b6a6;border-radius:18px;padding:10px;background:white;gap:8px;align-items:end}textarea{flex:1;min-width:0;border:0;resize:vertical;padding:7px}form button{border:0;background:#234b39;color:white;border-radius:12px;padding:9px 16px}footer{padding-bottom:18px}#status{min-height:1.7em;font-size:14px;color:#695949}@media(max-width:640px){main{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{padding:8px;display:flex;gap:8px;align-items:center}aside strong{font-size:22px;margin:0}#new{margin:0;width:auto;flex-shrink:0}nav{display:flex;overflow:auto}nav button{max-width:130px}}
+</style><main><aside><strong>Aiayn</strong><button id="new">+ New chat</button><a href="/vision" style="display:block;padding:10px;color:inherit">Image recognition</a><a href="/documents" style="display:block;padding:10px;color:inherit">Ask a document</a><nav aria-label="Conversations"></nav></aside><section><header>Conversation <small>Text model · CPU</small></header><article aria-live="polite"></article><footer><form><textarea aria-label="Message" placeholder="Message Aiayn…" rows="1" required maxlength="4096"></textarea><button>Send</button></form><div id="status" role="status"></div></footer></section></main>
+<script>
+const $=s=>document.querySelector(s), box=$('textarea'), statusBox=$('#status');
+let chats=JSON.parse(localStorage.getItem('aiayn.chats')||'[[]]'), active=0, busy=false;
+function paint(){
+  $('nav').replaceChildren(); $('article').replaceChildren();
+  chats.forEach((turns,i)=>{const b=document.createElement('button'); b.textContent=turns[0]?.content||'New conversation'; b.setAttribute('aria-current',i===active); b.onclick=()=>{if(!busy){active=i;statusBox.textContent='';paint()}}; $('nav').append(b)});
+  if(!chats[active].length){const h=document.createElement('h1');h.textContent='Start a conversation';const p=document.createElement('p');p.textContent='Try “Remember my number 42.” Then ask “What is my number?”';$('article').append(h,p)}
+  for(const m of chats[active]){const p=document.createElement('p');p.className=m.role;p.textContent=m.content;$('article').append(p)}
+  $('article').scrollTop=$('article').scrollHeight;
+}
+$('#new').onclick=()=>{if(!busy&&chats[active].length){chats.unshift([]);active=0;statusBox.textContent='';paint();box.focus()}};
+$('form').onsubmit=async e=>{e.preventDefault();const content=box.value.trim();if(!content||busy)return;
+  busy=true;const thread=chats[active];thread.push({role:'user',content});box.value='';paint();statusBox.textContent='Generating…';
+  try{const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:thread.slice(-81)})});
+    const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Invalid message.');
+    thread.push({role:'assistant',content:data.answer||'(No text generated)'});statusBox.textContent='';
+  }catch(err){thread.pop();box.value=content;statusBox.textContent=err.message}
+  finally{busy=false;paint();try{localStorage.setItem('aiayn.chats',JSON.stringify(chats))}catch{statusBox.textContent='Browser storage is full. This chat is available in this tab.'}}
+};
+box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('form').requestSubmit()}};
+paint();</script></html>
