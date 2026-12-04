@@ -7,8 +7,31 @@ from threading import Lock
 
 import torch
 
-LABELS = ("cat", "dog", "bird", "horse", "cow", "elephant", "butterfly", "fish",
-          "flower", "tree", "mountain", "beach", "waterfall", "car", "bus",
+ANIMALS = (
+    "cat", "dog", "bird", "horse", "cow", "elephant", "butterfly", "fish",
+    "lion", "tiger", "leopard", "snow leopard", "cheetah", "jaguar", "cougar", "lynx",
+    "wolf", "fox", "coyote", "hyena", "jackal", "red panda", "giant panda",
+    "polar bear", "brown bear", "black bear", "raccoon", "badger", "skunk", "otter",
+    "weasel", "mongoose", "meerkat", "warthog", "wild boar", "pig", "goat", "sheep",
+    "donkey", "zebra", "giraffe", "rhinoceros", "hippopotamus", "water buffalo",
+    "bison", "yak", "deer", "moose", "reindeer", "gazelle", "wildebeest", "blackbuck",
+    "camel", "llama", "alpaca", "rabbit", "hare", "squirrel", "chipmunk", "mouse",
+    "rat", "hamster", "guinea pig", "porcupine", "hedgehog", "beaver", "capybara",
+    "kangaroo", "koala", "wombat", "opossum", "sloth", "armadillo", "anteater",
+    "pangolin", "bat", "gorilla", "chimpanzee", "orangutan", "baboon", "macaque",
+    "langur", "gibbon", "lemur", "monkey", "seal", "sea lion", "walrus", "manatee",
+    "dolphin", "orca", "whale", "shark", "stingray", "seahorse", "clownfish",
+    "jellyfish", "octopus", "squid", "crab", "lobster", "shrimp", "starfish",
+    "eagle", "hawk", "vulture", "falcon", "owl", "crow", "pigeon", "sparrow",
+    "kingfisher", "woodpecker", "hummingbird", "parrot", "toucan", "hornbill",
+    "peacock", "flamingo", "penguin", "ostrich", "emu", "pelican", "heron", "stork",
+    "swan", "duck", "goose", "chicken", "turkey", "snake", "cobra", "python snake",
+    "rattlesnake", "crocodile", "alligator", "tortoise", "sea turtle", "lizard",
+    "chameleon", "iguana", "gecko", "Komodo dragon", "frog", "toad", "salamander",
+    "axolotl", "bee", "wasp", "ant", "beetle", "ladybug", "dragonfly", "moth",
+    "grasshopper", "praying mantis", "spider", "scorpion", "snail", "slug", "earthworm",
+)
+LABELS = ANIMALS + ("flower", "tree", "mountain", "beach", "waterfall", "car", "bus",
           "bicycle", "motorcycle", "airplane", "train", "boat", "building",
           "person", "food", "laptop", "chair")
 MODEL_ID = "openai/clip-vit-base-patch32"
@@ -53,8 +76,14 @@ def embedding(image, quantized=False):
 @torch.inference_mode()
 def vocabulary():
     model, processor = encoder(True)
-    inputs = processor(text=[f"a photo of a {name}" for name in LABELS], padding=True, return_tensors="pt")
-    return torch.nn.functional.normalize(model.get_text_features(**inputs))
+    features = []
+    for start in range(0, len(LABELS), 32):
+        names = LABELS[start:start + 32]
+        prompts = [f"a photo of the {name}, an animal" if name in ANIMALS
+                   else f"a photo of a {name}" for name in names]
+        inputs = processor(text=prompts, padding=True, return_tensors="pt")
+        features.append(model.get_text_features(**inputs))
+    return torch.nn.functional.normalize(torch.cat(features))
 
 
 @lru_cache(maxsize=1)

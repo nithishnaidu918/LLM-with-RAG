@@ -40,7 +40,7 @@ For example, if a policy says “Buyers are not eligible for a refund unless the
 
 ## 3. Building image recognition with CLIP
 
-I built the image input, scoring and classification pipeline using pretrained [OpenAI CLIP ViT-B/32](https://huggingface.co/openai/clip-vit-base-patch32) weights. The default classifier accepts JPEG, PNG or WebP photos and returns the top three matches from 25 labels.
+I built the image input, scoring and classification pipeline using pretrained [OpenAI CLIP ViT-B/32](https://huggingface.co/openai/clip-vit-base-patch32) weights. The default classifier accepts JPEG, PNG or WebP photos and returns the top three matches from 178 labels, including 161 animal categories. It ranks the whole photo. An animal outside the list can still receive a close-looking label.
 
 For a flower photo, the system encodes the image once and compares its normalized embedding with cached text embeddings such as *a photo of a flower*. It scales the similarity scores and ranks the labels. The resulting scores are relative to that vocabulary. On supported CPUs, the default path uses dynamic 8-bit quantization for the image encoder’s linear layers.
 
@@ -56,9 +56,10 @@ For custom categories, I also wrote a fast.ai training path. It extracts frozen 
 | Raw checkpoint generation | **10/10** English recall prompts and **24/48** capital questions matched exactly |
 | Unfamiliar questions | **0/6** general-knowledge probes produced the expected keyword |
 | App regression suite | **20 checks** covering document answers, citation validation and chat identity |
-| Vision CPU smoke test | Building, flower and person each ranked first on one labeled example. Median warm inference across 15 predictions went from **350 ms to 237 ms** with quantization. |
+| Animal photo check | On two cheetah photos, one lion and one raccoon, the original classifier returned cat four times. The expanded vocabulary ranked the correct animal first on 3/4 and in the top three on 4/4. One adult cheetah ranked behind snow leopard. Building, flower and person still ranked first on the three comparison photos. |
+| Earlier vision CPU smoke test | Building, flower and person each ranked first on one labeled example. Median warm inference across 15 predictions went from **350 ms to 237 ms** with quantization. |
 
-The generation results explain why the app offers two chat paths. A low loss on short, familiar conversations can coexist with poor answers on unseen topics. The three image examples establish that inference works end to end; a representative labeled test set would be needed to estimate classification accuracy.
+The generation results explain why the app offers two chat paths. A low loss on short, familiar conversations can coexist with poor answers on unseen topics. The photo checks cover three animal types. Accuracy across the full vocabulary still needs a representative labeled test set.
 
 ## Run locally
 
