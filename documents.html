@@ -6,11 +6,17 @@ document.querySelector('form').onsubmit=async e=>{
  e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
  const result=document.querySelector('#result'),file=document.querySelector('#file').files[0];
  try{if(file.size>120000)throw Error('Choose a file under 120 KB.');
- result.textContent='Searching…';const r=await fetch('/api/documents/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document:await file.text(),question:document.querySelector('#q').value})});
+ result.textContent='Searching…';const r=await fetch('/api/documents/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document:await file.text(),use_reader:true,question:document.querySelector('#q').value})});
  if(!r.ok)throw Error('Document request failed ('+r.status+').');
- const d=await r.json();result.textContent=d.mode==='no_match'?d.answer:
- (d.mode==='excerpt'?'Retrieved excerpt':'Model-selected quote')+' · '+file.name+' ['+d.citation+']\n\n'+d.answer+
- d.sources.slice(1).map(s=>'\n\nRelated passage ['+s.chunk+']\n'+s.text).join('');
+ const d=await r.json();
+ if(d.mode==='no_match'){result.textContent=d.answer;return}
+ if(d.mode==='grounded'){
+   result.textContent=d.sources.map(s=>s.quote+' ['+s.chunk+']').join('\n')+'\n\n'+
+     [...new Map(d.sources.map(s=>[s.chunk,s])).values()].map(s=>file.name+' ['+s.chunk+']\n'+s.text).join('\n\n');
+ }else{
+   result.textContent='Retrieved excerpt ['+d.citation+']\n'+d.answer+'\n\n'+
+     d.sources.map(s=>file.name+' ['+s.chunk+']\n'+s.text).join('\n\n');
+ }
  }catch(err){result.textContent=err.message}finally{button.disabled=false}
 };
 </script></html>

@@ -15,7 +15,10 @@ def run(folder, steps, resume, corpus='pilot'):
     folder.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(17)
     torch.set_num_threads(2)
-    if corpus == 'text':
+    if corpus == 'english':
+        from english_data import examples as english_examples
+        train, valid, test = english_examples()
+    elif corpus == 'text':
         from text_data import examples as text_examples
         train, valid, test = text_examples()
     else:
@@ -27,14 +30,14 @@ def run(folder, steps, resume, corpus='pilot'):
     if not resume:
         sp.SentencePieceTrainer.train(
             sentence_iterator=(s for row in train for _, s in row),
-            model_prefix=str(prefix), vocab_size=1400 if corpus == 'text' else 440, model_type='bpe',
+            model_prefix=str(prefix), vocab_size=1400 if corpus != 'pilot' else 440, model_type='bpe',
             byte_fallback=True, character_coverage=1.0, pad_id=3,
             control_symbols=['<user>', '<assistant>'], split_digits=True,
             hard_vocab_limit=False, minloglevel=2)
     tok = sp.SentencePieceProcessor(model_file=str(prefix) + '.model')
     cfg = Config(tok.vocab_size())
     model = Decoder(cfg)
-    opt = torch.optim.AdamW(model.parameters(), lr=0.002)
+    opt = torch.optim.AdamW(model.parameters(), lr=0.001 if corpus == 'english' else 0.002)
 
     def encode(rows):
         pairs = [conversation(tok, row) for row in rows]
@@ -93,7 +96,7 @@ if __name__ == '__main__':
     p.add_argument('--out', type=Path, default=Path('runs/pilot'))
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--resume', action='store_true')
-    p.add_argument('--corpus', choices=['text','pilot'], default='pilot')
+    p.add_argument('--corpus', choices=['text','pilot','english'], default='pilot')
     args = p.parse_args()
     if args.steps < 2:
         p.error('--steps must be at least 2')
