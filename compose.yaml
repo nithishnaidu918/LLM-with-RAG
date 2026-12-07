@@ -1,0 +1,33 @@
+services:
+  aiayn:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      AIAYN_OLLAMA_URL: http://ollama:11434
+      AIAYN_CHAT_MODEL: ${AIAYN_CHAT_MODEL:-qwen2:7b}
+    depends_on:
+      model-pull:
+        condition: service_completed_successfully
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  model-pull:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ["pull", "${AIAYN_CHAT_MODEL:-qwen2:7b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  models:
