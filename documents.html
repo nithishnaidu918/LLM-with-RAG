@@ -1,22 +1,68 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Document questions · Aiayn</title><style>body{background:#fbfaf7;color:#243c30;max-width:680px;margin:6vh auto;padding:20px;font:17px/1.6 system-ui}h1{font:42px Georgia}label,input,button{display:block;margin:12px 0}input,button{padding:10px;font:inherit}input[type=text]{width:90%}button{background:#234b39;color:white;border:0;border-radius:8px}pre{white-space:pre-wrap;font:inherit}a{color:inherit}</style>
-<a href="/">← Conversations</a><h1>Ask a document</h1><form><label>Text or Markdown file <input id="file" type="file" accept=".txt,.md" required></label><label>Question <input id="q" type="text" maxlength="1000" required></label><button>Find answer</button></form><pre aria-live="polite" id="result"></pre>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document Q&amp;A · Aiayn</title><link rel="stylesheet" href="/workspace.css">
+</head><body>
+<nav class="bar" aria-label="Workspace"><strong>Aiayn</strong><a href="/">Chat</a><a href="/documents" aria-current="page">Documents</a><a href="/vision">Vision</a></nav>
+<main class="workspace">
+<h1>Ask a document</h1>
+<form class="panel">
+<label>Source document<input id="file" type="file" accept=".txt,.md" required></label>
+<p class="file-note">Text or Markdown · up to 120,000 characters</p>
+<label>Your question<textarea id="q" rows="2" maxlength="1000" placeholder="What does the document say about…" required></textarea></label>
+<label>Answer method
+<select id="method"><option value="reader">Model-assisted reading</option><option value="search">Quick passage search</option></select></label>
+<button>Find evidence</button>
+</form>
+<p role="status"></p>
+<section class="evidence" hidden><h2>Answer</h2><div class="answer"></div><div class="sources"></div></section>
+</main>
 <script>
-document.querySelector('form').onsubmit=async e=>{
- e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
- const result=document.querySelector('#result'),file=document.querySelector('#file').files[0];
- try{if(file.size>120000)throw Error('Choose a file under 120 KB.');
- result.textContent='Searching…';const r=await fetch('/api/documents/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document:await file.text(),use_reader:true,question:document.querySelector('#q').value})});
- if(!r.ok)throw Error('Document request failed ('+r.status+').');
- const d=await r.json();
- if(d.mode==='no_match'){result.textContent=d.answer;return}
- if(d.mode==='grounded'){
-   result.textContent=d.sources.map(s=>s.quote+' ['+s.chunk+']').join('\n')+'\n\n'+
-     [...new Map(d.sources.map(s=>[s.chunk,s])).values()].map(s=>file.name+' ['+s.chunk+']\n'+s.text).join('\n\n');
- }else{
-   result.textContent='Retrieved excerpt ['+d.citation+']\n'+d.answer+'\n\n'+
-     d.sources.map(s=>file.name+' ['+s.chunk+']\n'+s.text).join('\n\n');
- }
- }catch(err){result.textContent=err.message}finally{button.disabled=false}
+const form = document.querySelector('form');
+const result = document.querySelector('.evidence');
+const answer = document.querySelector('.answer');
+const sources = document.querySelector('.sources');
+const statusBox = document.querySelector('[role=status]');
+function addSource(source, quote, filename) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = (quote ? 'Source' : 'Related passage') + ' [' + source.chunk + '] · ' + filename;
+  const passage = document.createElement('p');
+  passage.className = 'passage';
+  const start = quote ? source.text.indexOf(quote) : -1;
+  if (start < 0) passage.textContent = source.text;
+  else {
+    const mark = document.createElement('mark');
+    mark.textContent = quote;
+    passage.append(source.text.slice(0,start), mark, source.text.slice(start + quote.length));
+  }
+  details.append(summary, passage);
+  sources.append(details);
+}
+form.onsubmit = async event => {
+  event.preventDefault();
+  const file = form.querySelector('#file').files[0];
+  const question = form.querySelector('#q').value.trim();
+  if (!file || !question) return;
+  const controls = form.querySelectorAll('input,textarea,select,button');
+  controls.forEach(control => control.disabled = true);
+  result.hidden = true;
+  sources.replaceChildren();
+  statusBox.textContent = 'Searching the document…';
+  try {
+    if (file.size > 480000) throw Error('Choose a document under 120,000 characters.');
+    const doc = await file.text();
+    if (Array.from(doc).length > 120000 || !doc.trim()) throw Error('Choose a nonempty document of up to 120,000 characters.');
+    const response = await fetch('/api/documents/ask', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document:doc, question, use_reader:form.querySelector('#method').value === 'reader'})});
+    if (!response.ok) throw Error('Document request failed (' + response.status + ').');
+    const data = await response.json();
+    answer.textContent = data.mode === 'grounded' ? data.sources.map(s => s.quote + ' [' + s.chunk + ']').join('\n') :
+        data.answer + (data.citation ? ' [' + data.citation + ']' : '');
+    for (const s of data.sources) addSource(s, s.quote || (s.chunk === data.citation ? data.answer : ''), file.name);
+    result.hidden = false;
+    statusBox.textContent = data.sources.length ? 'Open a passage to inspect the evidence.' : '';
+  } catch (error) { statusBox.textContent = error.message; }
+  finally { controls.forEach(control => control.disabled = false); }
 };
-</script></html>
+form.oninput = () => { result.hidden = true; statusBox.textContent = ''; };
+</script></body></html>

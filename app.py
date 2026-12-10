@@ -6,6 +6,7 @@ from urllib.request import Request as URLRequest, urlopen
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
+from itertools import zip_longest
 import sentencepiece as sp
 import torch
 from fastapi import FastAPI, HTTPException
@@ -14,12 +15,17 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from decoder import Config, Decoder, conversation
 from english_chat import supported_turns
-from rag import contextual_quote, focused_excerpt, passages, retrieve
+from rag import contextual_quote, focused_excerpt, passages, rank_passages, retrieve
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 app = FastAPI()
 lock = Lock()
+
+
+@app.get('/workspace.css', include_in_schema=False)
+def workspace_styles():
+    return FileResponse(Path(__file__).with_name('workspace.css'), media_type='text/css')
 
 
 @app.get('/vision')
@@ -60,9 +66,10 @@ class Chat(BaseModel):
 def general_reply(turns):
     system = (
         "Your assistant name is Aiayn. Introduce yourself as Aiayn. "
-        "Answer in English, directly and briefly. Describe your approach in plain language. "
+        "Answer the latest request in English. Use earlier turns for references and constraints. "
         "For architecture questions, Aiayn uses a custom English decoder and a general "
         "language model. Keep internal deployment tags out of introductions. "
+        "Lead with the answer. Explain with a concrete example when asked. Return code in fenced blocks. "
         "For a short story, write one paragraph of three to five sentences, under 100 words, "
         "with a beginning, a change and a complete ending. Follow explicit length requests. "
         "If a fact is uncertain, say so. You have no live browsing. "
@@ -142,24 +149,45 @@ class DocumentQuestion(BaseModel):
     use_reader: bool = False
 
 
+def question_parts(question):
+    return re.split(r"\s+and\s+(?=(?:what|when|which|where|who|how)\b)", question, maxsplit=7, flags=re.I)
+
+
 def read_evidence(document, question):
     chunks = passages(document)
     if not chunks:
         return []
-    if len(document.encode('utf8')) <= 6500:
+    if sum(len(chunk.encode('utf8')) + 24 for chunk in chunks) <= 6500:
         candidates = list(enumerate(chunks, 1))
     else:
-        hits = retrieve(document, question, relaxed=True, limit=8)
-        direct = [i for i, _ in hits]
+        parts = question_parts(question)
+        ranked = [rank_passages(chunks, part, relaxed=True, limit=8) for part in parts]
+        # A lexical miss on a long document leaves the reader with no context.
+        # Generate search terms only. All final quotes still come from the original text.
+        if not any(ranked):
+            raw = model_message([
+                {'role': 'system', 'content': 'Return JSON {"queries":["..."]} with at most two short '
+                 'alternative search queries using synonyms. Preserve names and numbers. Do not answer.'},
+                {'role': 'user', 'content': question}
+            ], structured=True)
+            reformulation = json.loads(raw)
+            alternatives = reformulation.get('queries') if isinstance(reformulation, dict) else None
+            if isinstance(alternatives, list):
+                ranked = [rank_passages(chunks, q, relaxed=True, limit=8)
+                          for q in alternatives[:2] if isinstance(q, str) and 0 < len(q) <= 250]
+        direct = list(dict.fromkeys(hit[0] for group in zip_longest(*ranked)
+                                    for hit in group if hit))[:8]
         nearby = [n for i in direct for n in (i-1, i+1) if 1 <= n <= len(chunks)]
         numbers = dict.fromkeys(direct + nearby)
         candidates = [(i, chunks[i-1]) for i in numbers]
     evidence = {}
+    seen = set()
     budget = 6500
     for number, passage in candidates:
         cost = len(passage.encode('utf8')) + 24
-        if cost <= budget:
+        if cost <= budget and passage not in seen:
             evidence[number] = passage
+            seen.add(passage)
             budget -= cost
     if not evidence:
         return []
@@ -185,8 +213,15 @@ def read_evidence(document, question):
         if type(number) is not int or number not in evidence or not isinstance(quote,str):
             raise ValueError('Invalid citation')
         quote = quote.strip()
-        if not quote or quote not in evidence[number]:
-            raise ValueError('Unsupported quote')
+        if not quote:
+            raise ValueError('Empty quote')
+        if quote not in evidence[number]:
+            # Recover a misnumbered citation only for a verbatim, unambiguous
+            # quote in the passages actually supplied to the reader.
+            matches = [n for n, text in evidence.items() if quote in text]
+            if len(matches) != 1:
+                raise ValueError('Unsupported or ambiguous quote')
+            number = matches[0]
         entry = dict(chunk=number, text=evidence[number], quote=contextual_quote(evidence[number], quote))
         if entry not in accepted:
             accepted.append(entry)
@@ -210,7 +245,7 @@ def ask_document(body: DocumentQuestion):
                 return dict(answer='\n'.join(row['quote'] for row in evidence), mode='grounded',
                             citation=evidence[0]['chunk'], sources=evidence)
             return dict(answer="I couldn't find enough evidence in this document.", mode="no_match", sources=[])
-    parts = re.split(r"\s+and\s+(?=(?:what|when|which|where|who|how)\b)", body.question, flags=re.I)
+    parts = question_parts(body.question)
     if len(parts) > 1:
         cited = []
         for part in parts:
@@ -249,12 +284,21 @@ def chat(body: Chat):
             answer += " I use your question and the conversation so far to generate a reply."
         return {'answer': answer, 'engine': 'Aiayn'}
     if body.engine == 'general':
-        return {'answer': general_reply(turns), 'engine': 'Ollama'}
+        return {'answer': general_reply(turns), 'engine': 'Aiayn'}
     folder = Path(os.getenv('MODEL_DIR', 'runs/english'))
     prepared = supported_turns(turns, folder) if (folder/'prompts.json').is_file() else None
+    # Preserve instructions from earlier turns. Number recall has its own
+    # multi-turn representation in the custom checkpoint.
+    if body.engine == 'auto' and len(turns) > 1 and prepared and len(prepared) == 1:
+        try:
+            return {'answer': general_reply(turns), 'engine': 'Aiayn'}
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            # A verified local answer is still available during a service outage.
     if prepared is None:
         if body.engine == 'auto':
-            return {'answer': general_reply(turns), 'engine': 'Ollama'}
+            return {'answer': general_reply(turns), 'engine': 'Aiayn'}
         return {'answer': "My English training does not cover that question reliably.",
                 'engine': 'Aiayn English'}
     with lock:

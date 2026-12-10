@@ -4,7 +4,7 @@ ENV HOME=/home/aiayn HF_HOME=/home/aiayn/.cache/huggingface
 WORKDIR /app
 COPY requirements.txt requirements-vision.txt ./
 RUN pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu && pip install --no-cache-dir -r requirements.txt -r requirements-vision.txt
-COPY english_chat.py decoder.py app.py rag.py chat.html documents.html vision.py vision.html ./
+COPY english_chat.py decoder.py app.py rag.py chat.html documents.html vision.py vision.html workspace.css ./
 COPY prepare_vision.py ./
 USER aiayn
 RUN python prepare_vision.py

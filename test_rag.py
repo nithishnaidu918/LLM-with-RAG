@@ -116,6 +116,70 @@ class DocumentAnswers(unittest.TestCase):
         self.assertIn("midnight", result["answer"])
         self.assertIn(result["answer"], result["sources"][0]["text"])
 
+    def test_labeled_retrieval_cases(self):
+        from evaluate_rag import CASES
+        for name, document, question, reference in CASES:
+            with self.subTest(name=name):
+                result = self.ask(question, document)
+                if reference is None:
+                    self.assertEqual(result["mode"], "no_match")
+                else:
+                    self.assertIn(reference, result["answer"])
+                    self.assertIn(result["answer"], result["sources"][0]["text"])
+
+    @patch("app.model_message")
+    def test_long_document_search_rewrite(self, model):
+        doc = ("The drill uses steel.\n" * 400) + "A gratuity of ten coins is customary."
+        model.side_effect = ['{"queries":["gratuity"]}',
+                             '{"evidence":[{"chunk":401,"quote":"ten coins"}]}']
+        result = self.ask("How much should I tip?", doc, use_reader=True)
+        self.assertEqual(result["citation"], 401)
+        self.assertIn("ten coins", result["answer"])
+        self.assertEqual(model.call_count, 2)
+
+    @patch("app.model_message")
+    def test_reader_considers_both_parts_in_long_document(self, model):
+        import json
+        doc = ("The archive opens at noon.\n" * 400) + "The locker code is 4817."
+        def reader(messages, **kwargs):
+            evidence = json.loads(messages[-1]["content"])["passages"]
+            self.assertIn("401", evidence)
+            return '{"evidence":[{"chunk":1,"quote":"at noon"},{"chunk":401,"quote":"4817"}]}'
+        model.side_effect = reader
+        result = self.ask("When does the archive open and what is the locker code?", doc, use_reader=True)
+        self.assertEqual([s["chunk"] for s in result["sources"]], [1, 401])
+
+    @patch("app.supported_turns", return_value=[("user", "What is gravity?")])
+    @patch("app.general_reply", return_value="Gravity attracts masses.")
+    def test_general_followup_keeps_prior_instructions(self, general, supported):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as folder, patch.dict("os.environ", MODEL_DIR=folder):
+            Path(folder, "prompts.json").write_text("{}")
+            history = [{"role":"user", "content":"Use exactly three words."},
+                       {"role":"assistant", "content":"Okay."},
+                       {"role":"user", "content":"What is gravity?"}]
+            with TestClient(app) as client:
+                result = client.post("/api/chat", json={"messages":history}).json()
+        self.assertEqual(result["answer"], "Gravity attracts masses.")
+        general.assert_called_once_with([(m["role"], m["content"]) for m in history])
+
+    @patch("app.model_message", return_value='{"evidence":[{"chunk":1,"quote":"4817"}]}')
+    def test_exact_quote_resolves_to_actual_source(self, reader):
+        result = self.ask("What is the locker code?", use_reader=True)
+        self.assertEqual((result["mode"], result["citation"]), ("grounded", 4))
+
+    @patch("app.model_message", return_value='{"evidence":[{"chunk":1,"quote":"noon"}]}')
+    def test_ambiguous_misnumbered_quote_uses_fallback(self, reader):
+        doc = "First desk opens early.\nNorth desk closes at noon.\nSouth desk closes at noon."
+        result = self.ask("When does the north desk close?", doc, use_reader=True)
+        self.assertEqual((result["mode"], result["citation"]), ("excerpt", 2))
+
+    def test_product_codes_do_not_cross_match(self):
+        doc = "\n".join(f"AX-{i} warranty lasts {i - 100} months." for i in range(101, 115))
+        self.check_answer("What is the warranty for AX-112?", "AX-112 warranty lasts 12 months.", 12, doc)
+        self.assertEqual(self.ask("What is the warranty for AX-119?", doc)["mode"], "no_match")
+
     def test_unicode(self):
         self.check_answer("Où est le café?", "Le café est près du parc.", 2,
                           "Le musée est fermé.\nLe café est près du parc.")

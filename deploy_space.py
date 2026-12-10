@@ -10,7 +10,7 @@ from requests.exceptions import HTTPError
 ROOT = Path(__file__).resolve().parent
 FILES = (
     "Dockerfile", "requirements.txt", "requirements-vision.txt", "decoder.py",
-    "english_chat.py", "app.py", "rag.py", "chat.html", "documents.html", "vision.py", "vision.html",
+    "english_chat.py", "app.py", "rag.py", "chat.html", "documents.html", "vision.py", "vision.html", "workspace.css",
     "prepare_vision.py", "runs/english/best.pt", "runs/english/tokenizer.model", "runs/english/prompts.json",
 )
 
